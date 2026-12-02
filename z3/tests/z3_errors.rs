@@ -4,7 +4,7 @@
 use z3::ast::Int;
 use z3::{
     DatatypeAccessor, DatatypeBuilder, Error, ErrorCode, Fixedpoint, Optimize, Params, SatResult,
-    Solver, Tactic,
+    Solver, Sort, Symbol, Tactic,
 };
 
 const BAD_SMTLIB: &str = "(declare-const x Int) (assert (= x 5)) (assert (= x 6)) (assert (bogus))";
@@ -122,4 +122,54 @@ fn test_tactic_with_invalid_param_is_error() {
     let mut p = Params::new();
     p.set_bool("elim_and", true);
     Tactic::new("simplify").with(&p).unwrap();
+}
+
+fn symbols(names: &[&str]) -> Vec<Symbol> {
+    names.iter().map(|&n| n.into()).collect()
+}
+
+#[test]
+fn test_enumeration_redeclared_identically_returns_existing() {
+    let names = symbols(&["Red", "Green", "Blue"]);
+    let (s1, c1, t1) = Sort::enumeration("Color645".into(), &names).unwrap();
+    let (s2, c2, t2) = Sort::enumeration("Color645".into(), &names).unwrap();
+    assert_eq!(s1, s2);
+    let names_of = |ds: &[z3::FuncDecl]| ds.iter().map(|d| d.name()).collect::<Vec<_>>();
+    assert_eq!(names_of(&c1), names_of(&c2));
+    assert_eq!(names_of(&t1), names_of(&t2));
+
+    // The returned declarations are usable.
+    let solver = Solver::new();
+    solver.assert(t2[1].apply(&[&c1[1].apply(&[])]).as_bool().unwrap());
+    assert_eq!(solver.check(), SatResult::Sat);
+}
+
+#[test]
+fn test_enumeration_redeclared_differently_is_error() {
+    Sort::enumeration("Shape645".into(), &symbols(&["Circle", "Square"])).unwrap();
+    for other in [
+        symbols(&["Circle"]),
+        symbols(&["Square", "Circle"]),
+        symbols(&["Circle", "Triangle"]),
+        symbols(&["Circle", "Square", "Triangle"]),
+    ] {
+        let err = Sort::enumeration("Shape645".into(), &other).unwrap_err();
+        assert!(matches!(
+            err,
+            Error::Z3 {
+                code: ErrorCode::InvalidArg,
+                ..
+            }
+        ));
+    }
+}
+
+#[test]
+fn test_enumeration_name_of_non_enum_datatype_is_error() {
+    DatatypeBuilder::new("Wrapper645")
+        .variant("Wrap", vec![("x", DatatypeAccessor::Sort(Sort::int()))])
+        .finish()
+        .unwrap();
+    let err = Sort::enumeration("Wrapper645".into(), &symbols(&["Wrap"])).unwrap_err();
+    assert!(matches!(err, Error::Z3 { .. }));
 }
