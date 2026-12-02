@@ -4,7 +4,7 @@ use std::fmt;
 use std::ptr::NonNull;
 use z3_sys::*;
 
-use crate::{Context, FuncDecl, Sort, SortDiffers, Symbol};
+use crate::{Context, Error, FuncDecl, Sort, SortDiffers, Symbol};
 
 impl Sort {
     pub(crate) unsafe fn wrap(ctx: &Context, z3_sort: Z3_sort) -> Sort {
@@ -174,6 +174,12 @@ impl Sort {
     /// - constants to create the variants,
     /// - and testers to check if a value is equal to a variant.
     ///
+    /// Calling this again with the same `name` and `enum_names` returns the existing sort.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Z3`] if `name` is already declared as a different datatype.
+    ///
     /// # Examples
     /// ```
     /// # use z3::{Config, Context, SatResult, Solver, Sort, Symbol};
@@ -186,7 +192,7 @@ impl Sort {
     ///         "Green".into(),
     ///         "Blue".into(),
     ///     ],
-    /// );
+    /// )?;
     ///
     /// let red_const = color_consts[0].apply(&[]);
     /// let red_tester = &color_testers[0];
@@ -196,60 +202,88 @@ impl Sort {
     /// let model = solver.get_model().unwrap();;
     ///
     /// assert!(model.eval(&eq, true).unwrap().as_bool().unwrap().as_bool().unwrap());
+    /// # Ok::<(), z3::Error>(())
     /// ```
     pub fn enumeration(
         name: Symbol,
         enum_names: &[Symbol],
-    ) -> (Sort, Vec<FuncDecl>, Vec<FuncDecl>) {
+    ) -> Result<(Sort, Vec<FuncDecl>, Vec<FuncDecl>), Error> {
         let ctx = &Context::thread_local();
+        let name = name.as_z3_symbol();
         let enum_names: Vec<_> = enum_names.iter().map(|s| s.as_z3_symbol()).collect();
         let mut enum_consts = vec![std::ptr::null_mut::<_Z3_func_decl>(); enum_names.len()];
         let mut enum_testers = vec![std::ptr::null_mut::<_Z3_func_decl>(); enum_names.len()];
 
-        let sort = unsafe {
-            Self::wrap(
-                ctx,
-                Z3_mk_enumeration_sort(
-                    ctx.z3_ctx.as_ptr(),
-                    name.as_z3_symbol(),
-                    enum_names.len().try_into().unwrap(),
-                    enum_names.as_ptr(),
-                    enum_consts.as_mut_ptr() as *mut Z3_func_decl,
-                    enum_testers.as_mut_ptr() as *mut Z3_func_decl,
-                )
-                .unwrap(),
+        let created = ctx.checked(|c| unsafe {
+            Z3_mk_enumeration_sort(
+                c,
+                name,
+                enum_names.len().try_into().unwrap(),
+                enum_names.as_ptr(),
+                enum_consts.as_mut_ptr() as *mut Z3_func_decl,
+                enum_testers.as_mut_ptr() as *mut Z3_func_decl,
             )
+        });
+        let sort = match created {
+            Ok(sort) => sort,
+            // Z3 refuses to redeclare a datatype name. If the existing declaration is the
+            // same enumeration, hand it back so that repeated calls are harmless.
+            Err(err @ Error::Z3 { .. }) => {
+                return Self::existing_enumeration(ctx, name, &enum_names).ok_or(err);
+            }
+            Err(err) => return Err(err),
         };
 
-        // increase ref counts
-        for i in &enum_consts {
-            unsafe {
-                Z3_inc_ref(
-                    ctx.z3_ctx.as_ptr(),
-                    Z3_func_decl_to_ast(ctx.z3_ctx.as_ptr(), NonNull::new(*i).unwrap()).unwrap(),
-                );
-            }
-        }
-        for i in &enum_testers {
-            unsafe {
-                Z3_inc_ref(
-                    ctx.z3_ctx.as_ptr(),
-                    Z3_func_decl_to_ast(ctx.z3_ctx.as_ptr(), NonNull::new(*i).unwrap()).unwrap(),
-                );
-            }
-        }
+        // `wrap` takes a reference on each handle.
+        let sort = unsafe { Self::wrap(ctx, sort) };
+        let wrap_decls = |decls: Vec<*mut _Z3_func_decl>| {
+            decls
+                .into_iter()
+                .map(|d| unsafe { FuncDecl::wrap(ctx, NonNull::new(d).unwrap()) })
+                .collect::<Vec<_>>()
+        };
+        Ok((sort, wrap_decls(enum_consts), wrap_decls(enum_testers)))
+    }
 
-        // convert to Rust types
-        let enum_consts: Vec<_> = enum_consts
-            .into_iter()
-            .map(|z3_func_decl| unsafe { FuncDecl::wrap(ctx, NonNull::new(z3_func_decl).unwrap()) })
-            .collect();
-        let enum_testers: Vec<_> = enum_testers
-            .into_iter()
-            .map(|z3_func_decl| unsafe { FuncDecl::wrap(ctx, NonNull::new(z3_func_decl).unwrap()) })
-            .collect();
-
-        (sort, enum_consts, enum_testers)
+    /// Looks up the datatype already declared as `name`, and returns it with its constants and
+    /// testers if it is an enumeration with exactly the variants `enum_names`, in order.
+    fn existing_enumeration(
+        ctx: &Context,
+        name: Z3_symbol,
+        enum_names: &[Z3_symbol],
+    ) -> Option<(Sort, Vec<FuncDecl>, Vec<FuncDecl>)> {
+        let sort = ctx
+            .checked(|c| unsafe { Z3_mk_datatype_sort(c, name, 0, std::ptr::null()) })
+            .ok()?;
+        let sort = unsafe { Self::wrap(ctx, sort) };
+        let s = sort.z3_sort;
+        let n = ctx
+            .checked(|c| unsafe { Z3_get_datatype_sort_num_constructors(c, s) })
+            .ok()?;
+        if n as usize != enum_names.len() {
+            return None;
+        }
+        let mut consts = Vec::with_capacity(enum_names.len());
+        let mut testers = Vec::with_capacity(enum_names.len());
+        for (i, &expected) in (0..n).zip(enum_names) {
+            let cons = ctx
+                .checked(|c| unsafe { Z3_get_datatype_sort_constructor(c, s, i) })
+                .ok()?;
+            let cons = unsafe { FuncDecl::wrap(ctx, cons) };
+            let cons_name = ctx
+                .checked(|c| unsafe { Z3_get_decl_name(c, cons.z3_func_decl) })
+                .ok()?;
+            // Symbols are interned, so equal names are equal handles.
+            if cons_name != expected || cons.arity() != 0 {
+                return None;
+            }
+            let tester = ctx
+                .checked(|c| unsafe { Z3_get_datatype_sort_recognizer(c, s, i) })
+                .ok()?;
+            consts.push(cons);
+            testers.push(unsafe { FuncDecl::wrap(ctx, tester) });
+        }
+        Some((sort, consts, testers))
     }
 
     pub fn kind(&self) -> SortKind {
