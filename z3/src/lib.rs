@@ -437,33 +437,42 @@ pub struct Statistics {
 
 /// Runs the provided callback with all inner Z3 calls using the provided [`Context`].
 ///
-/// Requires that the closure and return type be [`Send`] and [`Sync`] to prevent
-/// mixing Z3 objects belonging to multiple [`Context`]s. If you need to move Z3 data
-/// into or out of the closure, use [`PrepareSynchronized::synchronized()`].
+/// The callback runs on a new thread, and this function blocks until that thread terminates.
+/// Together with the [`Send`] bounds on the closure and return type, this prevents mixing Z3
+/// objects belonging to multiple [`Context`]s. If you need to move Z3 data into or out of the
+/// closure, use [`PrepareSynchronized::synchronized()`].
+///
+/// Since the callback has its own thread, it does not see the caller's `thread_local!` values.
 ///
 /// Most users should prefer to use [`with_z3_config`] instead; this function is present
 /// to allow advanced users to use a [`Context`] they unsafely created themselves.
 ///
+/// # Panics
+///
+/// Resumes any panic from the callback on the calling thread. Also panics if a thread can't be
+/// spawned, e.g. on targets without thread support.
+///
 /// # See also
 ///
 /// - [`with_z3_config`]
-pub fn with_z3_context<T: FnOnce() -> R + Send + Sync, R: Send + Sync>(
-    ctx: &Context,
-    callback: T,
-) -> R {
-    let old = Context::thread_local();
-    Context::set_thread_local(ctx);
-    let res = callback();
-    Context::set_thread_local(&old);
-    res
+pub fn with_z3_context<T: FnOnce() -> R + Send, R: Send>(ctx: &Context, callback: T) -> R {
+    ctx.run_isolated(callback)
 }
 
 /// Runs the provided callback with all inner Z3 calls using a [`Context`] derived
 /// from the provided [`Config`].
 ///
-/// Requires that the closure and return type be [`Send`] and [`Sync`] to prevent
-/// mixing Z3 objects belonging to multiple [`Context`]s. If you need to move Z3 data
-/// into or out of the closure, use [`PrepareSynchronized::synchronized()`].
+/// The callback runs on a new thread, and this function blocks until that thread terminates.
+/// Together with the [`Send`] bounds on the closure and return type, this prevents mixing Z3
+/// objects belonging to multiple [`Context`]s. If you need to move Z3 data into or out of the
+/// closure, use [`PrepareSynchronized::synchronized()`].
+///
+/// Since the callback has its own thread, it does not see the caller's `thread_local!` values.
+///
+/// # Panics
+///
+/// Resumes any panic from the callback on the calling thread. Also panics if a thread can't be
+/// spawned, e.g. on targets without thread support.
 ///
 /// # Examples
 ///
@@ -487,9 +496,6 @@ pub fn with_z3_context<T: FnOnce() -> R + Send + Sync, R: Send + Sync>(
 /// # See also
 ///
 /// - [`with_z3_context`]
-pub fn with_z3_config<T: FnOnce() -> R + Send + Sync, R: Send + Sync>(
-    cfg: &Config,
-    callback: T,
-) -> R {
+pub fn with_z3_config<T: FnOnce() -> R + Send, R: Send>(cfg: &Config, callback: T) -> R {
     with_z3_context(&Context::new(cfg), callback)
 }

@@ -1,8 +1,10 @@
 use log::debug;
-use std::cell::RefCell;
+use std::cell::OnceCell;
 use std::clone::Clone;
 use std::ffi::CString;
+use std::panic::resume_unwind;
 use std::rc::Rc;
+use std::thread;
 use z3_sys::*;
 
 use crate::{Config, ContextHandle};
@@ -59,29 +61,51 @@ impl Context {
     ///
     /// This [`Context`] is used in all z3 operations.
     /// Custom [`Context`]s are supported through [`with_z3_config`](crate::with_z3_config),
-    /// which allow for running a closure inside an environment with the provided [`Context`]
+    /// which allow for running a closure inside an environment with the provided [`Context`].
     ///
     /// # See also:
     /// - [`with_z3_config`](crate::with_z3_config)
     pub fn thread_local() -> Context {
-        DEFAULT_CONTEXT.with(|f| f.borrow().clone())
+        DEFAULT_CONTEXT.with(|cell| cell.get_or_init(|| Context::new(&Config::new())).clone())
     }
 
-    /// _Replaces_ the thread-local [`Context`] with a new one created from the given [`Config`].
-    /// This is useful if you want to use a specific configuration, but also want
-    /// to use the default thread-local context. Note that calling this function will
-    /// _replace_ the existing thread-local context. All existing [`Ast`](crate::ast::Ast)s and other Z3 objects
-    /// that were created using the previous thread-local context will still be valid, but cannot
-    /// be used with the new context without translation. You will generally want to call this
-    /// before you create any [`Ast`](crate::ast::Ast)s or other Z3 objects to avoid confusion. Also note that
-    /// since the [`Context`] is thread-local, this will only affect the current thread.
+    /// Runs `callback` on a new thread whose default [`Context`] is `self`, blocking until that
+    /// thread has terminated.
     ///
-    /// # See also:
-    /// /// - [`Context::thread_local()`]
-    pub(crate) fn set_thread_local(ctx: &Context) {
-        DEFAULT_CONTEXT.with(|f| {
-            *f.borrow_mut() = ctx.clone();
-        });
+    /// A [`Context`] is never swapped out on a live thread, so all Z3 objects on a thread share one
+    /// [`Context`]. Bounds on `callback` can't guarantee this alone: they restrict what it
+    /// captures and returns, but not what it stores in a `thread_local!`. On its own thread,
+    /// `callback` sees separate thread-locals, which are destroyed before this returns.
+    pub(crate) fn run_isolated<R: Send>(&self, callback: impl FnOnce() -> R + Send) -> R {
+        struct SendContext<'a>(&'a Context);
+        // SAFETY: `Context` is not `Send` because its `Rc` and the Z3 context are unsynchronized.
+        // The calling thread is blocked in `join` for as long as the new thread exists, so they
+        // are never accessed concurrently.
+        unsafe impl Send for SendContext<'_> {}
+        impl SendContext<'_> {
+            // Taking `self` makes the closure capture the wrapper instead of its non-`Send` field.
+            fn install(self) {
+                DEFAULT_CONTEXT
+                    .with(|cell| cell.set(self.0.clone()))
+                    .expect("a new thread has no default context");
+            }
+        }
+
+        let ctx = SendContext(self);
+        thread::scope(|scope| {
+            let worker = thread::Builder::new()
+                .name("z3-context".to_owned())
+                .stack_size(ISOLATED_STACK_SIZE)
+                .spawn_scoped(scope, move || {
+                    ctx.install();
+                    callback()
+                })
+                .expect("failed to spawn a thread for the Z3 context");
+            // This `join` is required for soundness. The implicit one at the end of the scope
+            // doesn't wait for thread-local destructors, which may still use the context.
+            worker.join()
+        })
+        .unwrap_or_else(|payload| resume_unwind(payload))
     }
 
     /// Creates a new Z3 Context using the given configuration.
@@ -107,6 +131,11 @@ impl Context {
     /// The context must not be accessed through other copies of the pointer while another thread
     /// may be using it. [`with_z3_context`](crate::with_z3_context) uses it from a different
     /// thread, so any callbacks registered on it must be safe to run there.
+    ///
+    /// The caller must also ensure that Z3 objects belonging to the returned [`Context`] (e.g. from
+    /// [`Translate::translate`](crate::Translate::translate)) are never used together with objects
+    /// belonging to another [`Context`]. Using it only through
+    /// [`with_z3_context`](crate::with_z3_context) guarantees this.
     ///
     /// # Examples
     ///
@@ -185,6 +214,11 @@ impl ContextHandle<'_> {
 unsafe impl Sync for ContextHandle<'_> {}
 unsafe impl Send for ContextHandle<'_> {}
 
+/// Stack size for [`Context::run_isolated`]. Z3 can recurse deeply, so this matches the usual size
+/// for a main thread instead of Rust's smaller default for spawned threads.
+const ISOLATED_STACK_SIZE: usize = 8 * 1024 * 1024;
+
 thread_local! {
-    static DEFAULT_CONTEXT: RefCell<Context> = RefCell::new(Context::new(&Config::new()));
+    /// Write-once: replacing a context that is in use would allow mixing objects from both.
+    static DEFAULT_CONTEXT: OnceCell<Context> = const { OnceCell::new() };
 }
