@@ -84,7 +84,11 @@
 
 use std::cell::Cell;
 use std::ffi::CString;
+#[cfg(not(target_family = "wasm"))]
+use std::io;
 use std::ptr::NonNull;
+#[cfg(not(target_family = "wasm"))]
+use std::thread;
 use z3_sys::*;
 pub use z3_sys::{AstKind, ErrorCode, GoalPrec, SortKind};
 
@@ -444,6 +448,7 @@ pub struct Statistics {
 ///
 /// Since the callback has its own thread, it does not see the caller's `thread_local!` values.
 /// To configure Z3 without a separate thread, use [`Context::init_thread_local_from`].
+/// The thread has an 8 MiB stack; use [`with_z3_context_on`] to change this.
 ///
 /// Most users should prefer to use [`with_z3_config`] instead; this function is present
 /// to allow advanced users to use a [`Context`] they unsafely created themselves.
@@ -460,7 +465,40 @@ pub struct Statistics {
 /// - [`with_z3_config`]
 #[cfg(not(target_family = "wasm"))]
 pub fn with_z3_context<T: FnOnce() -> R + Send, R: Send>(ctx: &Context, callback: T) -> R {
-    ctx.run_isolated(callback)
+    with_z3_context_on(default_thread_builder(), ctx, callback)
+        .expect("failed to spawn a thread for the Z3 context")
+}
+
+/// Like [`with_z3_context`], but runs the callback on a thread created from the given
+/// [`thread::Builder`], which can set its stack size and name.
+///
+/// See [`with_z3_config_on`] for an example.
+///
+/// Not available on WebAssembly, which can't spawn threads by default.
+///
+/// # Errors
+///
+/// Returns an error if the thread can't be spawned. The callback is not run in that case.
+///
+/// # Panics
+///
+/// Resumes any panic from the callback on the calling thread.
+#[cfg(not(target_family = "wasm"))]
+pub fn with_z3_context_on<T: FnOnce() -> R + Send, R: Send>(
+    builder: thread::Builder,
+    ctx: &Context,
+    callback: T,
+) -> io::Result<R> {
+    ctx.run_isolated(builder, callback)
+}
+
+/// Z3 can recurse deeply, so this uses the usual stack size for a main thread instead of Rust's
+/// smaller default for spawned threads.
+#[cfg(not(target_family = "wasm"))]
+fn default_thread_builder() -> thread::Builder {
+    thread::Builder::new()
+        .name("z3-context".to_owned())
+        .stack_size(8 * 1024 * 1024)
 }
 
 /// Runs the provided callback with all inner Z3 calls using a [`Context`] derived
@@ -474,6 +512,7 @@ pub fn with_z3_context<T: FnOnce() -> R + Send, R: Send>(ctx: &Context, callback
 /// Since the callback has its own thread, it does not see the caller's `thread_local!` values.
 /// To configure Z3 without a separate thread, use [`Context::init_thread_local`] or
 /// [`Context::init_global_config`].
+/// The thread has an 8 MiB stack; use [`with_z3_config_on`] to change this.
 ///
 /// Not available on WebAssembly, which can't spawn threads by default.
 ///
@@ -507,4 +546,40 @@ pub fn with_z3_context<T: FnOnce() -> R + Send, R: Send>(ctx: &Context, callback
 #[cfg(not(target_family = "wasm"))]
 pub fn with_z3_config<T: FnOnce() -> R + Send, R: Send>(cfg: &Config, callback: T) -> R {
     with_z3_context(&Context::new(cfg), callback)
+}
+
+/// Like [`with_z3_config`], but runs the callback on a thread created from the given
+/// [`thread::Builder`], which can set its stack size and name.
+///
+/// The builder is used as is, so if it doesn't set a stack size, the thread gets Rust's default
+/// for spawned threads instead of the larger one used by [`with_z3_config`].
+///
+/// Not available on WebAssembly, which can't spawn threads by default.
+///
+/// # Errors
+///
+/// Returns an error if the thread can't be spawned. The callback is not run in that case.
+///
+/// # Panics
+///
+/// Resumes any panic from the callback on the calling thread.
+///
+/// # Examples
+///
+/// ```
+/// use std::thread;
+/// use z3::{Config, SatResult, Solver, with_z3_config_on};
+///
+/// let builder = thread::Builder::new().stack_size(64 * 1024 * 1024);
+/// let result = with_z3_config_on(builder, &Config::new(), || Solver::new().check())?;
+/// assert_eq!(result, SatResult::Sat);
+/// # Ok::<(), std::io::Error>(())
+/// ```
+#[cfg(not(target_family = "wasm"))]
+pub fn with_z3_config_on<T: FnOnce() -> R + Send, R: Send>(
+    builder: thread::Builder,
+    cfg: &Config,
+    callback: T,
+) -> io::Result<R> {
+    with_z3_context_on(builder, &Context::new(cfg), callback)
 }
