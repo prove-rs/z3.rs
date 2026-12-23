@@ -31,6 +31,10 @@ pub enum Error {
         /// The number of arguments supplied.
         actual: usize,
     },
+    /// This thread's default [`Context`] was already initialized, so it can't be replaced.
+    ContextAlreadyInitialized,
+    /// The global [`Config`](crate::Config) was already set or used, so it can't be changed.
+    GlobalConfigAlreadyInitialized,
 }
 
 impl fmt::Display for Error {
@@ -42,6 +46,12 @@ impl fmt::Display for Error {
             Error::ArityMismatch { expected, actual } => {
                 write!(f, "expected {expected} arguments, got {actual}")
             }
+            Error::ContextAlreadyInitialized => {
+                f.write_str("this thread's default Z3 context is already initialized")
+            }
+            Error::GlobalConfigAlreadyInitialized => {
+                f.write_str("the global Z3 config was already set or used")
+            }
         }
     }
 }
@@ -49,7 +59,11 @@ impl fmt::Display for Error {
 impl StdError for Error {
     fn source(&self) -> Option<&(dyn StdError + 'static)> {
         match self {
-            Error::Z3 { .. } | Error::NullHandle | Error::ArityMismatch { .. } => None,
+            Error::Z3 { .. }
+            | Error::NullHandle
+            | Error::ArityMismatch { .. }
+            | Error::ContextAlreadyInitialized
+            | Error::GlobalConfigAlreadyInitialized => None,
             Error::InteriorNul(err) => Some(err),
         }
     }

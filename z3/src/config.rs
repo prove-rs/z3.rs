@@ -22,6 +22,8 @@ impl Config {
     /// # See also
     ///
     /// - [`with_z3_config`](crate::with_z3_config)
+    /// - [`Context::init_thread_local`](crate::Context::init_thread_local)
+    /// - [`Context::init_global_config`](crate::Context::init_global_config)
     pub fn new() -> Config {
         Config {
             kvs: Vec::new(),
@@ -33,14 +35,24 @@ impl Config {
         }
     }
 
+    pub(crate) fn from_params(params: &[(CString, CString)]) -> Config {
+        let mut cfg = Config::new();
+        for (k, v) in params {
+            cfg.set_param(k.clone(), v.clone());
+        }
+        cfg
+    }
+
     /// Set a configuration parameter.
     ///
     /// # See also
     ///
     /// - [`Config::set_bool_param_value()`]
     pub fn set_param_value(&mut self, k: &str, v: &str) {
-        let ks = CString::new(k).unwrap();
-        let vs = CString::new(v).unwrap();
+        self.set_param(CString::new(k).unwrap(), CString::new(v).unwrap());
+    }
+
+    fn set_param(&mut self, ks: CString, vs: CString) {
         self.kvs.push((ks, vs));
         unsafe {
             Z3_set_param_value(
