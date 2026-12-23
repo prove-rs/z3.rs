@@ -45,10 +45,11 @@ use std::sync::Mutex;
 /// - [`Translate`]
 pub struct Synchronized<T>(pub(super) Mutex<T>);
 
+/// Does not print the contents. Running `T`'s [`Debug`] impl would give arbitrary safe code access
+/// to objects in the private [`Context`], which it could clone and use elsewhere.
 impl<T: Debug> Debug for Synchronized<T> {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
-        let inner = self.0.lock().unwrap();
-        f.debug_tuple("Synchronized").field(&inner).finish()
+        f.debug_tuple("Synchronized").finish_non_exhaustive()
     }
 }
 impl<T: Translate> Synchronized<T> {
