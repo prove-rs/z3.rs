@@ -3,6 +3,8 @@ use std::cell::OnceCell;
 use std::clone::Clone;
 use std::ffi::CString;
 #[cfg(not(target_family = "wasm"))]
+use std::io;
+#[cfg(not(target_family = "wasm"))]
 use std::panic::resume_unwind;
 use std::rc::Rc;
 use std::sync::OnceLock;
@@ -187,8 +189,14 @@ impl Context {
     /// [`Context`]. Bounds on `callback` can't guarantee this alone: they restrict what it
     /// captures and returns, but not what it stores in a `thread_local!`. On its own thread,
     /// `callback` sees separate thread-locals, which are destroyed before this returns.
+    ///
+    /// Returns an error if the thread can't be spawned.
     #[cfg(not(target_family = "wasm"))]
-    pub(crate) fn run_isolated<R: Send>(&self, callback: impl FnOnce() -> R + Send) -> R {
+    pub(crate) fn run_isolated<R: Send>(
+        &self,
+        builder: thread::Builder,
+        callback: impl FnOnce() -> R + Send,
+    ) -> io::Result<R> {
         struct SendContext<'a>(&'a Context);
         // SAFETY: `Context` is not `Send` because its `Rc` and the Z3 context are unsynchronized.
         // The calling thread is blocked in `join` for as long as the new thread exists, so they
@@ -204,19 +212,16 @@ impl Context {
 
         let ctx = SendContext(self);
         thread::scope(|scope| {
-            let worker = thread::Builder::new()
-                .name("z3-context".to_owned())
-                .stack_size(ISOLATED_STACK_SIZE)
-                .spawn_scoped(scope, move || {
-                    ctx.install();
-                    callback()
-                })
-                .expect("failed to spawn a thread for the Z3 context");
+            let worker = builder.spawn_scoped(scope, move || {
+                ctx.install();
+                callback()
+            })?;
             // This `join` is required for soundness. The implicit one at the end of the scope
             // doesn't wait for thread-local destructors, which may still use the context.
-            worker.join()
+            Ok(worker
+                .join()
+                .unwrap_or_else(|payload| resume_unwind(payload)))
         })
-        .unwrap_or_else(|payload| resume_unwind(payload))
     }
 
     /// Creates a new Z3 Context using the given configuration.
@@ -325,11 +330,6 @@ impl ContextHandle<'_> {
 
 unsafe impl Sync for ContextHandle<'_> {}
 unsafe impl Send for ContextHandle<'_> {}
-
-/// Stack size for [`Context::run_isolated`]. Z3 can recurse deeply, so this matches the usual size
-/// for a main thread instead of Rust's smaller default for spawned threads.
-#[cfg(not(target_family = "wasm"))]
-const ISOLATED_STACK_SIZE: usize = 8 * 1024 * 1024;
 
 /// Parameters for implicitly created default contexts. Fixed on first use.
 static GLOBAL_CONFIG: OnceLock<Vec<(CString, CString)>> = OnceLock::new();
