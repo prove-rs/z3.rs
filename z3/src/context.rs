@@ -5,11 +5,12 @@ use std::ffi::CString;
 #[cfg(not(target_family = "wasm"))]
 use std::panic::resume_unwind;
 use std::rc::Rc;
+use std::sync::OnceLock;
 #[cfg(not(target_family = "wasm"))]
 use std::thread;
 use z3_sys::*;
 
-use crate::{Config, ContextHandle};
+use crate::{Config, ContextHandle, Error};
 
 /// A wrapper around [`Z3_context`] that enforces proper dropping behavior.
 /// All high-level code should instead use [`Context`]
@@ -42,7 +43,8 @@ impl Drop for ContextInternal {
 /// Most users will not need to create their own contexts or interact with contexts directly.
 ///
 /// To use a context with a customized configuration (e.g. setting timeouts),
-/// use [`with_z3_config`](crate::with_z3_config).
+/// use [`with_z3_config`](crate::with_z3_config). To configure the default context itself, use
+/// [`Context::init_thread_local`] or [`Context::init_global_config`] before any other use of Z3.
 ///
 /// Advanced users (e.g. those performing FFI with other Z3 bindings) can unsafely create their
 /// own contexts using [`Context::from_raw`], and then use them with [`with_z3_context`](crate::with_z3_context).
@@ -65,10 +67,117 @@ impl Context {
     /// Custom [`Context`]s are supported through [`with_z3_config`](crate::with_z3_config),
     /// which allow for running a closure inside an environment with the provided [`Context`].
     ///
+    /// If this thread has no default [`Context`] yet, this creates one, using the [`Config`] from
+    /// [`Context::init_global_config`] if there is one.
+    ///
     /// # See also:
     /// - [`with_z3_config`](crate::with_z3_config)
+    /// - [`Context::init_thread_local`]
+    /// - [`Context::init_global_config`]
     pub fn thread_local() -> Context {
-        DEFAULT_CONTEXT.with(|cell| cell.get_or_init(|| Context::new(&Config::new())).clone())
+        DEFAULT_CONTEXT.with(|cell| {
+            cell.get_or_init(|| {
+                let params = GLOBAL_CONFIG.get_or_init(Vec::new);
+                Context::new(&Config::from_params(params))
+            })
+            .clone()
+        })
+    }
+
+    /// Initializes this thread's default [`Context`] from the given [`Config`], for the rest of the
+    /// thread's life.
+    ///
+    /// This is an alternative to [`with_z3_config`](crate::with_z3_config) for programs that want a
+    /// single configuration for the whole thread and don't need a separate, scoped [`Context`].
+    /// Call it before any other use of Z3 on this thread. To configure every thread at once, use
+    /// [`Context::init_global_config`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::ContextAlreadyInitialized`] if this thread already has a default
+    /// [`Context`], either from an earlier call or because it was created implicitly by using Z3.
+    /// Replacing it would allow objects from two [`Context`]s to be mixed. For the same reason,
+    /// this always fails inside [`with_z3_config`](crate::with_z3_config) and
+    /// [`with_z3_context`](crate::with_z3_context).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use z3::{Config, Context, Error, Solver};
+    ///
+    /// let mut cfg = Config::new();
+    /// cfg.set_timeout_msec(5000);
+    /// Context::init_thread_local(&cfg).unwrap();
+    ///
+    /// // This solver has a five-second timeout.
+    /// let solver = Solver::new();
+    ///
+    /// // The context is now in use, so it can't be replaced.
+    /// assert_eq!(
+    ///     Context::init_thread_local(&cfg),
+    ///     Err(Error::ContextAlreadyInitialized)
+    /// );
+    /// ```
+    pub fn init_thread_local(cfg: &Config) -> Result<(), Error> {
+        DEFAULT_CONTEXT.with(|cell| {
+            if cell.get().is_some() {
+                return Err(Error::ContextAlreadyInitialized);
+            }
+            cell.set(Context::new(cfg))
+                .map_err(|_| Error::ContextAlreadyInitialized)
+        })
+    }
+
+    /// Like [`Context::init_thread_local`], but uses an existing [`Context`], such as one created
+    /// with [`Context::from_raw`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::ContextAlreadyInitialized`] if this thread already has a default
+    /// [`Context`].
+    pub fn init_thread_local_from(ctx: &Context) -> Result<(), Error> {
+        DEFAULT_CONTEXT.with(|cell| {
+            cell.set(ctx.clone())
+                .map_err(|_| Error::ContextAlreadyInitialized)
+        })
+    }
+
+    /// Sets the [`Config`] used for every default thread-local [`Context`] in this process.
+    ///
+    /// Call this once, before using Z3 on any thread. Threads that call
+    /// [`Context::init_thread_local`] or [`Context::init_thread_local_from`], and closures run by
+    /// [`with_z3_config`](crate::with_z3_config) or [`with_z3_context`](crate::with_z3_context),
+    /// use what they were given instead.
+    ///
+    /// This is distinct from [`set_global_param`](crate::set_global_param), which sets Z3's own
+    /// global parameters.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::GlobalConfigAlreadyInitialized`] if a global [`Config`] was already set, or
+    /// if any thread has already created its default [`Context`] implicitly, which fixes the global
+    /// [`Config`] to Z3's defaults.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use z3::{Config, Context, Solver};
+    ///
+    /// let mut cfg = Config::new();
+    /// cfg.set_timeout_msec(5000);
+    /// Context::init_global_config(&cfg).unwrap();
+    ///
+    /// std::thread::spawn(|| {
+    ///     // This solver has a five-second timeout.
+    ///     let solver = Solver::new();
+    /// })
+    /// .join()
+    /// .unwrap();
+    /// ```
+    pub fn init_global_config(cfg: &Config) -> Result<(), Error> {
+        GLOBAL_CONFIG
+            .set(cfg.kvs.clone())
+            .map_err(|_| Error::GlobalConfigAlreadyInitialized)
     }
 
     /// Runs `callback` on a new thread whose default [`Context`] is `self`, blocking until that
@@ -88,8 +197,7 @@ impl Context {
         impl SendContext<'_> {
             // Taking `self` makes the closure capture the wrapper instead of its non-`Send` field.
             fn install(self) {
-                DEFAULT_CONTEXT
-                    .with(|cell| cell.set(self.0.clone()))
+                Context::init_thread_local_from(self.0)
                     .expect("a new thread has no default context");
             }
         }
@@ -138,7 +246,8 @@ impl Context {
     /// The caller must also ensure that Z3 objects belonging to the returned [`Context`] (e.g. from
     /// [`Translate::translate`](crate::Translate::translate)) are never used together with objects
     /// belonging to another [`Context`]. Using it only through
-    /// [`with_z3_context`](crate::with_z3_context) guarantees this.
+    /// [`with_z3_context`](crate::with_z3_context) or [`Context::init_thread_local_from`]
+    /// guarantees this.
     ///
     /// # Examples
     ///
@@ -221,6 +330,9 @@ unsafe impl Send for ContextHandle<'_> {}
 /// for a main thread instead of Rust's smaller default for spawned threads.
 #[cfg(not(target_family = "wasm"))]
 const ISOLATED_STACK_SIZE: usize = 8 * 1024 * 1024;
+
+/// Parameters for implicitly created default contexts. Fixed on first use.
+static GLOBAL_CONFIG: OnceLock<Vec<(CString, CString)>> = OnceLock::new();
 
 thread_local! {
     /// Write-once: replacing a context that is in use would allow mixing objects from both.

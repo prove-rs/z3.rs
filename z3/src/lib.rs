@@ -443,6 +443,7 @@ pub struct Statistics {
 /// closure, use [`PrepareSynchronized::synchronized()`].
 ///
 /// Since the callback has its own thread, it does not see the caller's `thread_local!` values.
+/// To configure Z3 without a separate thread, use [`Context::init_thread_local_from`].
 ///
 /// Most users should prefer to use [`with_z3_config`] instead; this function is present
 /// to allow advanced users to use a [`Context`] they unsafely created themselves.
@@ -471,6 +472,8 @@ pub fn with_z3_context<T: FnOnce() -> R + Send, R: Send>(ctx: &Context, callback
 /// closure, use [`PrepareSynchronized::synchronized()`].
 ///
 /// Since the callback has its own thread, it does not see the caller's `thread_local!` values.
+/// To configure Z3 without a separate thread, use [`Context::init_thread_local`] or
+/// [`Context::init_global_config`].
 ///
 /// Not available on WebAssembly, which can't spawn threads by default.
 ///
