@@ -104,6 +104,10 @@ impl Context {
     ///
     /// The caller must ensure the pointer is valid and not already managed elsewhere.
     ///
+    /// The context must not be accessed through other copies of the pointer while another thread
+    /// may be using it. [`with_z3_context`](crate::with_z3_context) uses it from a different
+    /// thread, so any callbacks registered on it must be safe to run there.
+    ///
     /// # Examples
     ///
     /// ```
