@@ -7,6 +7,12 @@ on:
     branches: [master]
   workflow_dispatch:
 
+# Cancel outdated runs when a PR is updated. Other runs get a unique group, so
+# they never cancel each other.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 env:
   CARGO_INCREMENTAL: 0
   CARGO_REGISTRIES_CRATES_IO_PROTOCOL: sparse
@@ -24,7 +30,8 @@ jobs:
   build:
     strategy:
       matrix:
-        os: [macos-latest, ubuntu-latest]
+        # macOS runners are scarce and can queue for a long time, so PRs skip them.
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest"]' || '["macos-latest", "ubuntu-latest"]') }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v6
@@ -200,11 +207,13 @@ jobs:
         run: cargo test --workspace --features "vcpkg,num"
 
   run_clippy:
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
+    env:
+      # Clippy and rustdoc never link, so Z3 doesn't need to be installed. This
+      # makes z3/build.rs enable every version-gated API, so all of them are linted.
+      DOCS_RS: "1"
     steps:
       - uses: actions/checkout@v6
-      - name: Install Z3
-        run: brew install z3
       - name: Run clippy
         run: cargo clippy --workspace --all-targets --features num
       # Clippy does not run rustdoc lints, so catch broken/stale doc links here.
