@@ -362,7 +362,7 @@ unsafe impl Translate for FuncDecl {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(target_family = "wasm")))]
 mod test {
     use crate::ast::Bool;
     use crate::{Config, FuncDecl, PrepareSynchronized, Sort, with_z3_config};

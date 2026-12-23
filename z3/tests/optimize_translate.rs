@@ -1,4 +1,5 @@
 #[cfg(z3_4_16_0)]
+#[cfg(not(target_family = "wasm"))]
 #[test]
 fn test_optimize_translate() {
     use z3::ast::Int;
