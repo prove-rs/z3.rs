@@ -1,5 +1,7 @@
 //! All Z3 objects on a thread must belong to the same context.
 
+#![cfg(not(target_family = "wasm"))]
+
 use std::cell::RefCell;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 

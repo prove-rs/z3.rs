@@ -2,8 +2,10 @@ use log::debug;
 use std::cell::OnceCell;
 use std::clone::Clone;
 use std::ffi::CString;
+#[cfg(not(target_family = "wasm"))]
 use std::panic::resume_unwind;
 use std::rc::Rc;
+#[cfg(not(target_family = "wasm"))]
 use std::thread;
 use z3_sys::*;
 
@@ -76,6 +78,7 @@ impl Context {
     /// [`Context`]. Bounds on `callback` can't guarantee this alone: they restrict what it
     /// captures and returns, but not what it stores in a `thread_local!`. On its own thread,
     /// `callback` sees separate thread-locals, which are destroyed before this returns.
+    #[cfg(not(target_family = "wasm"))]
     pub(crate) fn run_isolated<R: Send>(&self, callback: impl FnOnce() -> R + Send) -> R {
         struct SendContext<'a>(&'a Context);
         // SAFETY: `Context` is not `Send` because its `Rc` and the Z3 context are unsynchronized.
@@ -216,6 +219,7 @@ unsafe impl Send for ContextHandle<'_> {}
 
 /// Stack size for [`Context::run_isolated`]. Z3 can recurse deeply, so this matches the usual size
 /// for a main thread instead of Rust's smaller default for spawned threads.
+#[cfg(not(target_family = "wasm"))]
 const ISOLATED_STACK_SIZE: usize = 8 * 1024 * 1024;
 
 thread_local! {

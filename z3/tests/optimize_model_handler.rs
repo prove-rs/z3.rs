@@ -1,8 +1,10 @@
 use std::cell::Cell;
 use std::rc::Rc;
 #[cfg(z3_4_16_0)]
+#[cfg(not(target_family = "wasm"))]
 use std::sync::Arc;
 #[cfg(z3_4_16_0)]
+#[cfg(not(target_family = "wasm"))]
 use std::sync::atomic::{AtomicBool, Ordering};
 use z3::ast::Int;
 use z3::*;
@@ -174,6 +176,7 @@ fn drop_with_active_handler_does_not_panic() {
 // ── translate interaction (requires Z3 >= 4.16.0) ───────────────────────────
 
 #[cfg(z3_4_16_0)]
+#[cfg(not(target_family = "wasm"))]
 #[test]
 fn translate_with_no_handler_gives_no_handler() {
     let x = Int::new_const("x");
@@ -201,6 +204,7 @@ fn translate_with_no_handler_gives_no_handler() {
 }
 
 #[cfg(z3_4_16_0)]
+#[cfg(not(target_family = "wasm"))]
 #[test]
 fn translate_does_not_carry_handler_across_contexts() {
     // Handler on the original; translated instance should start with no handler.
@@ -241,6 +245,7 @@ fn translate_does_not_carry_handler_across_contexts() {
 }
 
 #[cfg(z3_4_16_0)]
+#[cfg(not(target_family = "wasm"))]
 #[test]
 fn drop_translated_instance_with_no_handler_does_not_corrupt_original() {
     let x = Int::new_const("x");
@@ -274,6 +279,7 @@ fn drop_translated_instance_with_no_handler_does_not_corrupt_original() {
 }
 
 #[cfg(z3_4_16_0)]
+#[cfg(not(target_family = "wasm"))]
 #[test]
 fn translated_check_with_no_handler_after_original_drops() {
     // Regression: dropping the original Optimize (which has a handler) must not

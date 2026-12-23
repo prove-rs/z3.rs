@@ -23,6 +23,7 @@ fn test_config() {
     c.set_proof_generation(true);
 }
 
+#[cfg(not(target_family = "wasm"))]
 #[test]
 #[allow(deprecated)]
 fn test_context() {
@@ -248,6 +249,7 @@ fn test_floating_point_bits() {
     assert!(sigi.is_none());
 }
 
+#[cfg(not(target_family = "wasm"))]
 #[test]
 fn test_ast_translate() {
     let a = ast::Int::new_const("a");
@@ -290,6 +292,7 @@ fn test_solver_to_smtlib2() {
     assert_eq!(solver2.check(), solver1.check());
 }
 
+#[cfg(not(target_family = "wasm"))]
 #[test]
 fn test_solver_translate() {
     let a = ast::Int::new_const("a");
@@ -306,6 +309,7 @@ fn test_solver_translate() {
     assert_eq!(slv.check(), SatResult::Unsat);
 }
 
+#[cfg(not(target_family = "wasm"))]
 #[test]
 fn test_model_translate() {
     let a = ast::Int::new_const("a");
@@ -685,6 +689,7 @@ fn test_rec_func_def_arity_mismatch() {
     g.add_def(&[&x0], &body).unwrap();
 }
 
+#[cfg(not(target_family = "wasm"))]
 #[test]
 fn test_solver_unknown() {
     let _ = env_logger::try_init();
@@ -711,6 +716,7 @@ fn test_solver_unknown() {
     });
 }
 
+#[cfg(not(target_family = "wasm"))]
 #[test]
 fn test_optimize_unknown() {
     let _ = env_logger::try_init();

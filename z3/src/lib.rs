@@ -447,14 +447,17 @@ pub struct Statistics {
 /// Most users should prefer to use [`with_z3_config`] instead; this function is present
 /// to allow advanced users to use a [`Context`] they unsafely created themselves.
 ///
+/// Not available on WebAssembly, which can't spawn threads by default.
+///
 /// # Panics
 ///
 /// Resumes any panic from the callback on the calling thread. Also panics if a thread can't be
-/// spawned, e.g. on targets without thread support.
+/// spawned.
 ///
 /// # See also
 ///
 /// - [`with_z3_config`]
+#[cfg(not(target_family = "wasm"))]
 pub fn with_z3_context<T: FnOnce() -> R + Send, R: Send>(ctx: &Context, callback: T) -> R {
     ctx.run_isolated(callback)
 }
@@ -469,10 +472,12 @@ pub fn with_z3_context<T: FnOnce() -> R + Send, R: Send>(ctx: &Context, callback
 ///
 /// Since the callback has its own thread, it does not see the caller's `thread_local!` values.
 ///
+/// Not available on WebAssembly, which can't spawn threads by default.
+///
 /// # Panics
 ///
 /// Resumes any panic from the callback on the calling thread. Also panics if a thread can't be
-/// spawned, e.g. on targets without thread support.
+/// spawned.
 ///
 /// # Examples
 ///
@@ -496,6 +501,7 @@ pub fn with_z3_context<T: FnOnce() -> R + Send, R: Send>(ctx: &Context, callback
 /// # See also
 ///
 /// - [`with_z3_context`]
+#[cfg(not(target_family = "wasm"))]
 pub fn with_z3_config<T: FnOnce() -> R + Send, R: Send>(cfg: &Config, callback: T) -> R {
     with_z3_context(&Context::new(cfg), callback)
 }
