@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.25.1](https://github.com/prove-rs/z3.rs/compare/z3-v0.25.0...z3-v0.25.1) - 2026-12-23
+
+### Added
+
+- *(z3)* Allow customizing the thread used by with_z3_config/context (by @toolCHAINZ)
+- *(z3)* Allow configuring the default context before first use (by @toolCHAINZ)
+
+### Fixed
+
+- *(z3)* Remove with_z3_config/context on wasm (by @toolCHAINZ)
+- *(z3)* Run with_z3_config/context closures on their own thread (by @toolCHAINZ)
+- *(z3)* Don't expose a Synchronized's private context through Debug ([#648](https://github.com/prove-rs/z3.rs/pull/648)) (by @toolCHAINZ)
+
+### Other
+
+- *(z3)* Clarify safety requirements of Translate and Context::from_raw (by @toolCHAINZ)
+
+### Contributors
+
+* @toolCHAINZ
+
 ## [0.25.0](https://github.com/prove-rs/z3.rs/compare/z3-v0.24.0...z3-v0.25.0) - 2026-11-23
 
 ### Fixed
