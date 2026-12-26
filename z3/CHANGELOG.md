@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.25.2](https://github.com/prove-rs/z3.rs/compare/z3-v0.25.1...z3-v0.25.2) - 2026-12-26
+
+### Other
+
+- *(z3)* don't depend on a specific model in test_array_example1 ([#662](https://github.com/prove-rs/z3.rs/pull/662)) (by @toolCHAINZ)
+
+### Contributors
+
+* @toolCHAINZ
+
 ## [0.25.1](https://github.com/prove-rs/z3.rs/compare/z3-v0.25.0...z3-v0.25.1) - 2026-12-23
 
 ### Added

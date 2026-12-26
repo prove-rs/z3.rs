@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.14.3](https://github.com/prove-rs/z3.rs/compare/z3-sys-v0.14.2...z3-sys-v0.14.3) - 2026-12-26
+
+### Other
+
+- bump z3-sys for 5.4.2 ([#661](https://github.com/prove-rs/z3.rs/pull/661)) (by @toolCHAINZ)
+
+### Contributors
+
+* @toolCHAINZ
+
 ## [0.14.2](https://github.com/prove-rs/z3.rs/compare/z3-sys-v0.14.1...z3-sys-v0.14.2) - 2026-11-11
 
 ### Other
