@@ -35,6 +35,10 @@ jobs:
 
   release-plz-pr:
     name: Release-plz PR
+    # Publish first. Otherwise a version that is still being published counts as
+    # unreleased and gets a changelog entry in this PR. Merging that changes the
+    # crate after its release, so release-plz proposes yet another release.
+    needs: release-plz-release
     runs-on: ubuntu-latest
     if: ${{ github.repository_owner == 'prove-rs' }}
     permissions:
