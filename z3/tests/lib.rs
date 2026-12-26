@@ -1681,19 +1681,20 @@ fn test_array_example1() {
 
     let model = s.get_model().unwrap();
 
-    assert!(
-        model.to_string()
-            == "MyArray -> ((as const (Array Int (_ BitVec 32))) #x0000002a)\nx -> 0\nf -> {\n  123\n}\n"
-    );
+    // Many models satisfy these constraints and Z3 versions pick different ones,
+    // so check that the model is valid rather than comparing it to a specific one.
+    let x = model.get_const_interp(&xc).unwrap().as_i64().unwrap();
+    let fx = model.eval(&fapp, true).unwrap().as_int().unwrap();
+    assert_eq!(x + fx.as_i64().unwrap(), 123);
 
-    assert!(
-        model.get_const_interp(&aex).unwrap().to_string()
-            == "((as const (Array Int (_ BitVec 32))) #x0000002a)"
-    );
+    let elem = model
+        .get_const_interp(&aex)
+        .unwrap()
+        .select(&Int::from_u64(0));
+    let elem = model.eval(&elem, true).unwrap().as_bv().unwrap();
+    assert_eq!(elem.as_u64(), Some(42));
 
-    assert!(model.get_const_interp(&xc).unwrap().to_string() == "0");
-
-    assert!(model.get_func_interp(&fd).unwrap().to_string() == "[else -> 123]");
+    assert!(model.get_func_interp(&fd).is_some());
 }
 
 #[test]
