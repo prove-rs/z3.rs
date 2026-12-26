@@ -98,7 +98,7 @@ jobs:
         run: rustup target add wasm32-unknown-emscripten
       - uses: Swatinem/rust-cache@v2
       - name: Run sccache-cache
-        uses: mozilla-actions/sccache-action@v0.0.9
+        uses: mozilla-actions/sccache-action@v0.0.11
       - name: Build z3-sys and z3 with vendored Z3
         run: |
           source ~/emsdk/emsdk_env.sh
@@ -145,7 +145,7 @@ jobs:
           key: z3-cmake-windows-${{ hashFiles('z3-sys/Cargo.toml', 'z3-src/Cargo.toml') }}
           restore-keys: z3-cmake-windows-
       - name: Run sccache-cache
-        uses: mozilla-actions/sccache-action@v0.0.9
+        uses: mozilla-actions/sccache-action@v0.0.11
         if: matrix.os != 'windows-latest' # sccache isn't actually doing anything on windows
       - uses: Swatinem/rust-cache@v2
       - name: Test `z3-sys` and `z3` with vendored linked Z3
