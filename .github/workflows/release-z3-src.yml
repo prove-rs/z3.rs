@@ -35,8 +35,10 @@ jobs:
         id: prep
         run: |
           cargo xtask prepare-z3-src "$Z3_TAG"
-          git add z3-src/Cargo.toml z3-src/z3
-          echo "version=$(cargo xtask z3-version)" >> "$GITHUB_OUTPUT"
+          git add z3-src/Cargo.toml z3-src/z3 z3-sys/Cargo.toml
+          # Assign first: a failure inside `echo "$(...)"` would be ignored.
+          version="$(cargo xtask z3-version)"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - name: Commit and open PR
         env:
@@ -52,6 +54,6 @@ jobs:
           git push origin "$branch"
           gh pr create \
             --title "$title" \
-            --body "Automated release PR. Review the submodule pointer and Cargo.toml version, then merge to publish. After merging, run the \"Update z3-sys for z3-src\" workflow for the follow-up z3-sys update." \
+            --body "Automated release PR. Review the submodule pointer and Cargo.toml versions, then merge to publish. After merging, run the \"Update z3-sys for z3-src\" workflow for the follow-up z3-sys update." \
             --base master \
             --head "$branch"

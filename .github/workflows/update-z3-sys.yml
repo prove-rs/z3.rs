@@ -36,7 +36,9 @@ jobs:
         id: update
         run: |
           cargo xtask update-z3-sys
-          echo "version=$(cargo xtask z3-version)" >> "$GITHUB_OUTPUT"
+          # Assign first: a failure inside `echo "$(...)"` would be ignored.
+          version="$(cargo xtask z3-version)"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - name: Commit, open PR and merge
         env:
