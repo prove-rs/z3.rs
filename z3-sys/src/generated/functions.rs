@@ -3759,7 +3759,9 @@ unsafe extern "C" {
     /// Decrement the reference counter of the given probe.
     pub fn Z3_probe_dec_ref(c: Z3_context, p: Z3_probe);
     /// Return a tactic that applies `t1` to a given goal and `t2`
-    /// to every subgoal produced by `t1`.
+    /// to the subgoals produced by `t1`. By default, the tactic stops at the
+    /// first subgoal decided satisfiable. See [`Z3_tactic_apply_ex`] for retaining
+    /// all satisfiable and undecided subgoals when applying a tactic.
     pub fn Z3_tactic_and_then(
         c: Z3_context,
         t1: Z3_tactic,
@@ -3804,7 +3806,9 @@ unsafe extern "C" {
         t2: Z3_tactic,
     ) -> Option<Z3_tactic>;
     /// Return a tactic that keeps applying `t` until the goal is not modified anymore or the maximum
-    /// number of iterations `max` is reached.
+    /// number of iterations `max` is reached. By default, the tactic stops at the first subgoal decided
+    /// satisfiable. See [`Z3_tactic_apply_ex`] for retaining all satisfiable and
+    /// undecided subgoals when applying a tactic.
     pub fn Z3_tactic_repeat(
         c: Z3_context,
         t: Z3_tactic,
@@ -3970,6 +3974,12 @@ unsafe extern "C" {
         g: Z3_goal,
     ) -> Option<Z3_apply_result>;
     /// Apply tactic `t` to the goal `g` using the parameter set `p`.
+    ///
+    /// Set the Boolean application parameter `keep_sat_subgoals` to true to retain
+    /// all satisfiable and undecided subgoals instead of stopping at the first
+    /// satisfiable subgoal. The default is false. This setting applies only to
+    /// this invocation and does not affect solvers or the input goal. It is not
+    /// a tactic parameter and cannot be supplied to [`Z3_tactic_using_params`].
     ///
     /// # See also
     ///
