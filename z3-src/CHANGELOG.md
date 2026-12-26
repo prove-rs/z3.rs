@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [505.0.1](https://github.com/prove-rs/z3.rs/compare/z3-src-v505.0.0...z3-src-v505.0.1) - 2026-12-26
+
+### Other
+
+- release ([#664](https://github.com/prove-rs/z3.rs/pull/664)) (by @toolCHAINZ)
+
+### Contributors
+
+* @toolCHAINZ
+
 ## [505.0.0](https://github.com/prove-rs/z3.rs/compare/z3-src-v504.2.0...z3-src-v505.0.0) - 2026-12-26
 
 ### Other
