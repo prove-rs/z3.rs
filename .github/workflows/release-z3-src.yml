@@ -1,7 +1,8 @@
 name: Release z3-src (prepare)
 
-# Opens a z3-src release PR. Once it merges, run update-z3-sys.yml for the
-# matching z3-sys update.
+# Opens a PR that moves z3-src to a new Z3 release and updates z3-sys to match
+# (gh-release version, z3-src dependency, bindings). Merging it publishes z3-src;
+# z3-sys is published through the regular release-plz release PR.
 
 on:
   workflow_dispatch:
@@ -35,7 +36,7 @@ jobs:
         id: prep
         run: |
           cargo xtask prepare-z3-src "$Z3_TAG"
-          git add z3-src/Cargo.toml z3-src/z3 z3-sys/Cargo.toml
+          git add z3-src/Cargo.toml z3-src/z3 z3-sys
           # Assign first: a failure inside `echo "$(...)"` would be ignored.
           version="$(cargo xtask z3-version)"
           echo "version=$version" >> "$GITHUB_OUTPUT"
@@ -46,7 +47,7 @@ jobs:
           VERSION: ${{ steps.prep.outputs.version }}
         run: |
           branch="release/z3-src-$VERSION"
-          title="chore(z3-src): release for Z3 $VERSION"
+          title="chore: update to Z3 $VERSION"
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git checkout -b "$branch"
@@ -54,6 +55,6 @@ jobs:
           git push origin "$branch"
           gh pr create \
             --title "$title" \
-            --body "Automated release PR. Review the submodule pointer and Cargo.toml versions, then merge to publish. After merging, run the \"Update z3-sys for z3-src\" workflow for the follow-up z3-sys update." \
+            --body "Automated release PR. Review the submodule pointer, Cargo.toml versions and z3-sys bindings diff (check z3-sys/enum_compat.rs if enum values changed), then merge to publish z3-src. z3-sys is published by the next release-plz release PR." \
             --base master \
             --head "$branch"

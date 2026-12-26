@@ -16,7 +16,7 @@ enum CliCommand {
     /// Regenerate z3-sys/src/generated/ from vendored Z3 headers.
     GenBindings,
     /// Check out a Z3 tag in the z3-src submodule, bump the z3-src crate version
-    /// and keep the z3-sys dependency on it in sync.
+    /// and update z3-sys to match (see `update-z3-sys`).
     PrepareZ3Src {
         /// Z3 git tag to check out, e.g. `z3-4.16.1` or `4.16.1`.
         z3_tag: String,
@@ -167,20 +167,20 @@ fn prepare_z3_src(z3_tag: &str) -> Result<(), Box<dyn std::error::Error>> {
         &format!("version = \"{crate_version}\""),
     )?;
 
-    // 5. Keep z3-sys's requirement satisfiable by the new version. Otherwise a
-    //    new Z3 minor leaves the workspace unresolvable, and every later cargo
-    //    invocation (including `cargo xtask`) fails.
-    set_z3src_dep_series(&root, &z3src_dep_series(&z3_ver))?;
+    // 5. Update z3-sys to match. This can't be left for later: z3-sys's old
+    //    z3-src requirement may exclude the new version, and then the workspace
+    //    doesn't resolve and every cargo invocation (incl. `cargo xtask`) fails.
+    point_z3_sys_at(&root, &z3_ver)?;
 
     // 6. Post-action guidance.
     println!("Prepared z3-src {crate_version} (Z3 {display_version})");
     println!();
     println!("Review changes:");
-    println!("  git diff z3-src/Cargo.toml z3-sys/Cargo.toml");
+    println!("  git diff z3-src/Cargo.toml z3-sys/");
     println!("  git -C z3-src/z3 log --oneline -3");
     println!();
-    println!("Commit (including the z3-src/z3 submodule) and open a PR.");
-    println!("release-plz will publish on merge; then run `cargo xtask update-z3-sys`.");
+    println!("Commit (including the z3-src/z3 submodule and z3-sys) and open a PR.");
+    println!("release-plz will publish z3-src on merge, and z3-sys via its own release PR.");
 
     Ok(())
 }
@@ -189,10 +189,21 @@ fn update_z3_sys() -> Result<(), Box<dyn std::error::Error>> {
     let root = workspace_root();
     ensure_submodule_matches_index(&root)?;
     let z3_ver = read_z3_version(&root.join("z3-src/z3"))?;
-    let gh_release_version = z3_ver.to_string();
-    let series = z3src_dep_series(&z3_ver);
 
-    println!("Z3 version:        {gh_release_version}");
+    point_z3_sys_at(&root, &z3_ver)?;
+
+    println!("Updated z3-sys for Z3 {z3_ver}");
+    println!("Review changes:      git diff z3-sys/");
+
+    Ok(())
+}
+
+/// Points z3-sys at `z3_ver` (gh-release version, z3-src dependency) and
+/// regenerates its bindings from the headers checked out in the submodule.
+fn point_z3_sys_at(root: &Path, z3_ver: &Version) -> Result<(), Box<dyn std::error::Error>> {
+    let series = format!("{}{:02}.0", z3_ver.major, z3_ver.minor);
+
+    println!("Z3 version:        {z3_ver}");
     println!("z3-src dep series: {series}");
     println!();
 
@@ -201,17 +212,18 @@ fn update_z3_sys() -> Result<(), Box<dyn std::error::Error>> {
     replace_in_file(
         &build_rs,
         &format!("const GH_RELEASE_VERSION: &str = \"{current_gh}\";"),
-        &format!("const GH_RELEASE_VERSION: &str = \"{gh_release_version}\";"),
+        &format!("const GH_RELEASE_VERSION: &str = \"{z3_ver}\";"),
     )?;
 
-    set_z3src_dep_series(&root, &series)?;
+    let z3_sys_toml = root.join("z3-sys/Cargo.toml");
+    let current_series = read_z3src_dep_series(&z3_sys_toml)?;
+    replace_in_file(
+        &z3_sys_toml,
+        &format!("z3-src = {{ version = \"{current_series}\""),
+        &format!("z3-src = {{ version = \"{series}\""),
+    )?;
 
-    gen_bindings()?;
-
-    println!("Updated z3-sys for Z3 {gh_release_version}");
-    println!("Review changes:      git diff z3-sys/");
-
-    Ok(())
+    gen_bindings()
 }
 
 /// Errors unless the z3-src submodule is checked out at the commit recorded in
@@ -288,22 +300,6 @@ fn read_package_version(path: &Path) -> Result<String, Box<dyn std::error::Error
         }
     }
     Err(format!("no `version = \"...\"` field found in {}", path.display()).into())
-}
-
-/// The z3-src version requirement z3-sys uses for a given Z3 version.
-fn z3src_dep_series(z3_ver: &Version) -> String {
-    format!("{}{:02}.0", z3_ver.major, z3_ver.minor)
-}
-
-/// Sets the version requirement of the z3-src dependency in z3-sys/Cargo.toml.
-fn set_z3src_dep_series(root: &Path, series: &str) -> Result<(), Box<dyn std::error::Error>> {
-    let z3_sys_toml = root.join("z3-sys/Cargo.toml");
-    let current_series = read_z3src_dep_series(&z3_sys_toml)?;
-    replace_in_file(
-        &z3_sys_toml,
-        &format!("z3-src = {{ version = \"{current_series}\""),
-        &format!("z3-src = {{ version = \"{series}\""),
-    )
 }
 
 /// Returns the version string from the `z3-src = { version = "...", ... }` dep line.
