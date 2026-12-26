@@ -3,14 +3,23 @@ name: Release z3-src (prepare)
 # Opens a PR that moves z3-src to a new Z3 release and updates z3-sys to match
 # (gh-release version, z3-src dependency, bindings). Merging it publishes z3-src;
 # z3-sys is published through the regular release-plz release PR.
+#
+# Runs daily for the latest upstream release, and manually for any tag. To skip a
+# release, close its PR: the daily run won't open another one for that version.
 
 on:
+  schedule:
+    - cron: "17 6 * * *"
   workflow_dispatch:
     inputs:
       z3_tag:
-        description: "Z3 git tag to release (e.g. z3-4.16.0)"
-        required: true
+        description: "Z3 git tag to release (e.g. z3-4.16.0). Leave empty to check for a new upstream release."
+        required: false
         type: string
+
+concurrency:
+  group: release-z3-src
+  cancel-in-progress: false
 
 jobs:
   prepare-z3-src:
@@ -20,8 +29,7 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
-    env:
-      Z3_TAG: ${{ inputs.z3_tag }}
+      actions: write # to start the full CI run
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -29,11 +37,51 @@ jobs:
           fetch-depth: 0
           token: ${{ secrets.RELEASE_PLZ_TOKEN }}
 
+      - name: Find Z3 release
+        id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_TAG: ${{ inputs.z3_tag }}
+        run: |
+          if [ -n "$INPUT_TAG" ]; then
+            echo "tag=$INPUT_TAG" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          # "latest" excludes prereleases, i.e. upstream's Nightly.
+          tag="$(gh api repos/Z3Prover/z3/releases/latest --jq .tag_name)"
+          if ! [[ "$tag" =~ ^z3-[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::unexpected tag for the latest Z3 release: '$tag'"
+            exit 1
+          fi
+          latest="${tag#z3-}"
+          current="$(sed -n 's/^const GH_RELEASE_VERSION: &str = "\(.*\)";$/\1/p' z3-sys/build.rs)"
+          if [ -z "$current" ]; then
+            echo "::error::GH_RELEASE_VERSION not found in z3-sys/build.rs"
+            exit 1
+          fi
+
+          newest="$(printf '%s\n' "$current" "$latest" | sort -V | tail -n 1)"
+          if [ "$newest" = "$current" ]; then
+            echo "Nothing to do: at Z3 $current, latest release is $latest"
+            exit 0
+          fi
+          prs="$(gh pr list --state all --head "release/z3-src-$latest" --json number --jq length)"
+          if [ "$prs" -gt 0 ]; then
+            echo "Nothing to do: a PR for Z3 $latest already exists"
+            exit 0
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
       - name: Install Rust toolchain
+        if: steps.find.outputs.tag != ''
         uses: dtolnay/rust-toolchain@stable
 
       - name: Prepare z3-src
         id: prep
+        if: steps.find.outputs.tag != ''
+        env:
+          Z3_TAG: ${{ steps.find.outputs.tag }}
         run: |
           cargo xtask prepare-z3-src "$Z3_TAG"
           git add z3-src/Cargo.toml z3-src/z3 z3-sys
@@ -42,6 +90,7 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - name: Commit and open PR
+        if: steps.find.outputs.tag != ''
         env:
           GH_TOKEN: ${{ secrets.RELEASE_PLZ_TOKEN }}
           VERSION: ${{ steps.prep.outputs.version }}
@@ -58,3 +107,12 @@ jobs:
             --body "Automated release PR. Review the submodule pointer, Cargo.toml versions and z3-sys bindings diff (check z3-sys/enum_compat.rs if enum values changed), then merge to publish z3-src. z3-sys is published by the next release-plz release PR." \
             --base master \
             --head "$branch"
+
+      # PR CI skips the vendored, gh-release, vcpkg and wasm jobs; a manually
+      # started run includes them, so breakage shows up before merging.
+      - name: Start full CI run
+        if: steps.find.outputs.tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.prep.outputs.version }}
+        run: gh workflow run rust.yml --ref "release/z3-src-$VERSION"
