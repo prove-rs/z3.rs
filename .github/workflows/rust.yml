@@ -45,12 +45,22 @@ jobs:
           sudo rm -rf /opt/hostedtoolcache/*/z3* || true
           # Refresh shell cache
           hash -r || true
+      # Test against the release z3-sys targets, so Z3 updates are tested in their PR.
+      - name: Read Z3 version from z3-sys
+        id: z3-version
+        run: |
+          version="$(sed -n 's/^const GH_RELEASE_VERSION: &str = "\(.*\)";$/\1/p' z3-sys/build.rs)"
+          if [ -z "$version" ]; then
+            echo "::error::GH_RELEASE_VERSION not found in z3-sys/build.rs"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
       - name: Install Z3
         if: matrix.os == 'ubuntu-latest' || matrix.os == 'macos-latest'
         id: z3
         uses: cda-tum/setup-z3@v1
         with:
-          version: "5.3.2"
+          version: ${{ steps.z3-version.outputs.version }}
           add_to_library_path: true
       - name: Z3 version
         run: z3 --version
