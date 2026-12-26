@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [505.0.0](https://github.com/prove-rs/z3.rs/compare/z3-src-v504.2.0...z3-src-v505.0.0) - 2026-12-26
+
+### Other
+
+- update to Z3 5.5.0 ([#663](https://github.com/prove-rs/z3.rs/pull/663)) (by @github-actions[bot])
+
+### Contributors
+
+* @github-actions[bot]
+
 ## [503.2.2](https://github.com/prove-rs/z3.rs/compare/z3-src-v503.2.1...z3-src-v503.2.2) - 2026-10-27
 
 ### Fixed
